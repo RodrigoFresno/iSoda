@@ -1,0 +1,1011 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-title" content="iSoda">
+<link rel="apple-touch-icon" sizes="180x180" href="icon180-v1.png">
+<link rel="apple-touch-icon" sizes="167x167" href="icon167-v1.png">
+<link rel="apple-touch-icon" sizes="152x152" href="icon152-v1.png">
+<link rel="apple-touch-icon" sizes="120x120" href="icon120-v1.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon512-v1.png">
+<title>iSoda</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #000; overflow: hidden;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+    font-family: Helvetica, Arial, sans-serif;
+  }
+  /* Altura exata da tela fisica inteira (standalone 390x844 no 16e):
+     JS fixa --appH com visualViewport + safe-area; 100dvh e so o nascimento. */
+  #app {
+    position: fixed; left: 0; top: 0; width: 100%;
+    height: var(--appH, 100dvh);
+    overflow: hidden; background: #000;
+  }
+  /* Preenchimento ate as duas bordas: continuacao borrada da arte atual,
+     atras das horas e atras do home indicator. Nunca faixa preta. */
+  #fillBg {
+    position: absolute; inset: 0;
+    background-image: url(assets/metal.webp);
+    background-size: cover; background-position: center;
+  }
+  #fillBg.blurred {
+    inset: -60px;
+    filter: blur(30px) brightness(.8);
+    -webkit-filter: blur(30px) brightness(.8);
+  }
+  /* no liquido as camadas proprias cobrem tudo: fundo atras sai de cena */
+  #fillBg.hidden { display: none; }
+  .view { position: absolute; inset: 0; display: none; }
+  .view.on { display: block; }
+  /* Palco 320x480 original, escala uniforme pela largura, centrado na
+     altura exata: sem esticar, sem achatar, toque alinhado com o desenho. */
+  .stage {
+    position: absolute; left: 50%; top: 50%;
+    width: min(100vw, calc(var(--appH, 100dvh) * 320 / 480));
+    aspect-ratio: 320 / 480;
+    transform: translate(-50%, -50%);
+    /* funde as emendas com a extensao de metal, sem faixa */
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 3.5%, #000 96.5%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 3.5%, #000 96.5%, transparent 100%);
+  }
+  .stage img.art {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    display: block; pointer-events: none;
+  }
+  .hit {
+    position: absolute; border: 0; background: transparent;
+    cursor: pointer; padding: 0; min-height: 36px;
+    border-radius: 14px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .hit.pressed {
+    -webkit-backdrop-filter: brightness(1.22) contrast(1.05) saturate(1.12);
+    backdrop-filter: brightness(1.22) contrast(1.05) saturate(1.12);
+    box-shadow: inset 0 3px 10px rgba(0,0,0,.55), inset 0 -2px 6px rgba(255,255,255,.25);
+  }
+  .hit.round { border-radius: 50%; }
+  #halo {
+    position: absolute; width: 62.5%; aspect-ratio: 200 / 100;
+    transform: translate(-50%, -50%);
+    pointer-events: none; opacity: 0;
+    transition: opacity .18s ease;
+  }
+  #halo.on { opacity: 1; }
+  /* Interruptor classico do iPhone OS da epoca (UISwitch original do app) */
+  .uiswitch {
+    position: absolute; width: 29.4%; aspect-ratio: 94 / 27;
+    transform: translateY(-50%);
+    border-radius: 999px; cursor: pointer; padding: 0; border: 0;
+    background: linear-gradient(#fdfdfd, #d9d9d9 45%, #bdbdbd);
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.45), 0 1px 1px rgba(255,255,255,.25);
+    overflow: hidden; min-height: 27px;
+  }
+  .uiswitch .track {
+    position: absolute; inset: 0; border-radius: 999px;
+    background: linear-gradient(#7ba7e8, #2f6fd6 50%, #1c4fa8);
+    opacity: 0; transition: opacity .18s ease;
+  }
+  .uiswitch.on .track { opacity: 1; }
+  .uiswitch .word {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    font-size: clamp(10px, 3.4vw, 15px); font-weight: 700; letter-spacing: .04em;
+    pointer-events: none;
+  }
+  .uiswitch .word.onw { left: 12%; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); opacity: 0; }
+  .uiswitch .word.offw { right: 10%; color: #666; opacity: 1; }
+  .uiswitch.on .word.onw { opacity: 1; }
+  .uiswitch.on .word.offw { opacity: 0; }
+  .uiswitch .thumb {
+    position: absolute; top: 2px; bottom: 2px; left: 2px; width: 46%;
+    border-radius: 999px;
+    background: linear-gradient(#ffffff, #e8e8e8 45%, #c9c9c9);
+    box-shadow: 0 1px 3px rgba(0,0,0,.5), inset 0 1px 0 #fff;
+    transition: left .18s ease;
+  }
+  .uiswitch.on .thumb { left: calc(54% - 2px); }
+  .uiswitch.pressed .thumb { filter: brightness(.92); }
+  /* Instructions: as duas frases originais sobre o black_bg real */
+  #instructions {
+    position: absolute; inset: 0; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,.55); z-index: 5;
+  }
+  #instructions.on { display: flex; }
+  #instructions .plate {
+    width: min(86vw, 340px); border-radius: 16px; overflow: hidden;
+    background-image: url(assets/black_bg.webp);
+    background-size: cover; background-position: center;
+    box-shadow: 0 10px 40px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.25);
+    padding: 26px 24px 22px; text-align: center; color: #fff;
+  }
+  #instructions p {
+    font-size: 17px; line-height: 1.45; font-weight: 700;
+    text-shadow: 0 2px 4px #000; margin-bottom: 16px;
+  }
+  #instructions img.okimg { width: 62%; display: block; margin: 4px auto 0; }
+  #instructions img.okimg.pressed { filter: brightness(1.25); }
+  /* Liquido em camadas pre-renderizadas movidas so por transform (GPU):
+     nenhum desenho/repaint por quadro. E = janela do liquido (recorte
+     girado), T = textura contra-girada (fica fixa na tela, como o vidro),
+     espuma e bolhas sao camadas proprias tambem so com transform. */
+  #view-fluid { overflow: hidden; background: #000; }
+  #fluidBlur {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; display: block; pointer-events: none;
+  }
+  #liquidClip {
+    position: absolute; overflow: hidden; pointer-events: none;
+    transform-origin: 50% 0; will-change: transform;
+  }
+  #liquidTex {
+    position: absolute; top: 0; object-fit: cover; display: block;
+    will-change: transform; pointer-events: none;
+  }
+  #liquidShade {
+    position: absolute; left: 0; top: 0; width: 100%; pointer-events: none;
+    background: linear-gradient(to bottom,
+      rgba(255,255,255,.10), rgba(0,0,0,0) 35%, rgba(0,0,0,.34));
+  }
+  #liquidBubbles {
+    position: absolute; left: 0; pointer-events: none; opacity: .38;
+    background-image: url(assets/bubbles_tile.webp);
+    background-repeat: repeat; background-size: 400px 400px;
+    will-change: transform;
+  }
+  #foamLayer {
+    position: absolute; pointer-events: none;
+    transform-origin: 50% 110px; will-change: transform;
+  }
+  #foamImg { position: absolute; top: 0; display: block; }
+  #satProbe {
+    position: absolute; left: 0; top: 0; width: 1px; visibility: hidden;
+    height: env(safe-area-inset-top, 0px); pointer-events: none;
+  }
+  #cornerHit {
+    position: absolute; right: 0; bottom: 0;
+    width: 96px; height: 96px; min-height: 96px;
+    border: 0; background: transparent; cursor: pointer; z-index: 4;
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+  }
+  .fade { transition: opacity .3s ease; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="fillBg"></div>
+
+  <!-- WELCOME original -->
+  <section class="view" id="view-welcome">
+    <div class="stage">
+      <img class="art" src="assets/iSodaWelcome.webp" alt="Welcome to iSoda">
+      <button class="hit" id="welcomeOk" aria-label="OK"
+        style="left:19.4%;top:67.5%;width:61.2%;height:14.2%"></button>
+      <button class="hit round" id="welcomeLock" aria-label="Menu"
+        style="left:80.3%;top:86.7%;width:17.5%;height:11.7%"></button>
+    </div>
+  </section>
+
+  <!-- VENDING original -->
+  <section class="view" id="view-vending">
+    <div class="stage">
+      <img class="art" src="assets/iSodaVending.webp" alt="iSoda vending machine">
+      <img id="halo" src="assets/Halo.webp" alt="">
+      <button class="hit drinkHit" data-drink="cola" aria-label="Cola"
+        style="left:4.4%;top:8.8%;width:46.6%;height:13.8%"></button>
+      <button class="hit drinkHit" data-drink="lime" aria-label="Lime"
+        style="left:4.4%;top:25%;width:46.6%;height:13.8%"></button>
+      <button class="hit drinkHit" data-drink="water" aria-label="Water"
+        style="left:4.4%;top:41.3%;width:46.6%;height:13.8%"></button>
+      <button class="hit drinkHit" data-drink="energy" aria-label="Energy"
+        style="left:4.4%;top:57.5%;width:46.6%;height:13.8%"></button>
+      <button class="hit drinkHit" data-drink="mouthwash" aria-label="Mouthwash"
+        style="left:4.4%;top:73.8%;width:46.6%;height:13.8%"></button>
+      <button class="hit round" id="vendingLock" aria-label="Menu"
+        style="left:80.3%;top:86.7%;width:17.5%;height:11.7%"></button>
+    </div>
+  </section>
+
+  <!-- LIQUIDO vivo -->
+  <section class="view" id="view-fluid">
+    <img id="fluidBlur" src="assets/cola_blur.webp" alt="">
+    <div id="liquidClip">
+      <img id="liquidTex" src="assets/cola.webp" alt="">
+      <div id="liquidBubbles"></div>
+      <div id="liquidShade"></div>
+    </div>
+    <div id="foamLayer"><img id="foamImg" src="assets/foam_061.webp" alt=""></div>
+    <div id="satProbe"></div>
+    <button id="cornerHit" aria-label="Menu"></button>
+  </section>
+
+  <!-- MENU original -->
+  <section class="view" id="view-menu">
+    <div class="stage">
+      <img class="art" src="assets/iSodaMenu.webp" alt="iSoda menu">
+      <button class="uiswitch" data-setting="endNoise" aria-label="End Noise" style="left:65.6%;top:17.3%">
+        <span class="track"></span><span class="word onw">ON</span><span class="word offw">OFF</span><span class="thumb"></span>
+      </button>
+      <button class="uiswitch" data-setting="sound" aria-label="Sound" style="left:65.6%;top:27.3%">
+        <span class="track"></span><span class="word onw">ON</span><span class="word offw">OFF</span><span class="thumb"></span>
+      </button>
+      <button class="uiswitch" data-setting="refill" aria-label="Refill" style="left:65.6%;top:37.3%">
+        <span class="track"></span><span class="word onw">ON</span><span class="word offw">OFF</span><span class="thumb"></span>
+      </button>
+      <button class="uiswitch" data-setting="payTrick" aria-label="Pay-Trick" style="left:65.6%;top:47.3%">
+        <span class="track"></span><span class="word onw">ON</span><span class="word offw">OFF</span><span class="thumb"></span>
+      </button>
+      <button class="uiswitch" data-setting="fizzy" aria-label="Fizzy Water" style="left:65.6%;top:58.3%">
+        <span class="track"></span><span class="word onw">ON</span><span class="word offw">OFF</span><span class="thumb"></span>
+      </button>
+      <button class="hit" id="menuMore" aria-label="More Trix"
+        style="left:4.4%;top:67.1%;width:44.4%;height:13.3%"></button>
+      <button class="hit" id="menuTell" aria-label="Tell a Friend"
+        style="left:51.3%;top:67.1%;width:44.4%;height:13.3%"></button>
+      <button class="hit" id="menuInstructions" aria-label="Instructions"
+        style="left:4.4%;top:83.8%;width:44.4%;height:13.3%"></button>
+      <button class="hit" id="menuOk" aria-label="OK"
+        style="left:51.3%;top:83.8%;width:44.4%;height:13.3%"></button>
+      <div id="instructions">
+        <div class="plate">
+          <p>Tap the lock on the vending machine to get back to this menu.</p>
+          <p>This menu can always be opened by tapping lower right corner.</p>
+          <img class="okimg" id="instructionsOk" src="assets/okActive.webp" alt="OK">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PAY-TRICK: panic screens reais -->
+  <section class="view" id="view-panic">
+    <div class="stage">
+      <img class="art" id="panicArt" src="assets/panicscreen.webp" alt="">
+      <button class="hit round" id="panicButton" aria-label="Panic"
+        style="left:27.5%;top:48.8%;width:45%;height:30%"></button>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- altura exata da tela fisica (sem faixa preta) ---------- */
+  var app = document.getElementById("app");
+  var lastAppH = 0;
+  function fitHeight() {
+    var h = window.innerHeight;
+    if (window.visualViewport && window.visualViewport.height) {
+      h = Math.max(h, window.visualViewport.height);
+    }
+    if (h === lastAppH) return;   /* sem relayout a toa */
+    lastAppH = h;
+    /* standalone: innerHeight ja e a tela inteira com black-translucent;
+       se vier curto (100vh nasce curto), o maior valor manda. */
+    app.style.setProperty("--appH", h + "px");
+    layoutFluid();
+  }
+
+  /* ---------- estado (nunca uma variavel chamada screen) ---------- */
+  var view = "welcome";
+  var returnView = "vending";
+  var drinkId = "cola";
+  var settings = { endNoise: true, sound: true, refill: false, payTrick: false, fizzy: true };
+
+  var DRINKS = {
+    cola:      { tex: "assets/cola.webp", blur: "assets/cola_blur.webp",      end: "burp",   fizz: 1.0,  foamFresh: 8,  foamSettled: 62 },
+    lime:      { tex: "assets/lime.webp", blur: "assets/lime_blur.webp",      end: "burp",   fizz: 0.9,  foamFresh: 12, foamSettled: 66 },
+    water:     { tex: "assets/water2.webp", blur: "assets/water2_blur.webp",    end: "burp",   fizz: 0.75, foamFresh: 18, foamSettled: 72 },
+    energy:    { tex: "assets/energy.webp", blur: "assets/energy_blur.webp",    end: "burp",   fizz: 1.1,  foamFresh: 6,  foamSettled: 58 },
+    mouthwash: { tex: "assets/mouthWash.webp", blur: "assets/mouthWash_blur.webp", end: "gargle", fizz: 0.45, foamFresh: 26, foamSettled: 78 }
+  };
+  var DRINK_ORDER = ["cola", "lime", "water", "energy", "mouthwash"];
+  var HALO_Y = { cola: 15.6, lime: 31.9, water: 48.1, energy: 64.4, mouthwash: 80.6 };
+
+  /* ---------- imagens reais ---------- */
+  var imgCache = {};
+  function loadImg(src) {
+    if (!imgCache[src]) { var im = new Image(); im.src = src; imgCache[src] = im; }
+    return imgCache[src];
+  }
+  /* Quadros reais de espuma amostrados. Troca de quadro e' so um src
+     novo de vez em quando (cadencia baixa, decode adiantado do vizinho);
+     nada de desenhar duas imagens grandes por quadro. Bolhas: um quadro
+     real so, subindo por transform em loop continuo. */
+  var FOAM_FRAMES = [1, 5, 9, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53,
+                     57, 61, 65, 69, 72, 75, 78, 81, 84, 87, 90];
+  function foamSrc(n) { return "assets/foam_" + ("00" + n).slice(-3) + ".webp"; }
+  var foamImgs = FOAM_FRAMES.map(function () { return new Image(); });
+  var foamDecoded = FOAM_FRAMES.map(function () { return false; });
+  var foamShownIdx = -1, foamWantedIdx = -1;
+  function decodeFoam(i) {
+    if (i < 0 || i >= FOAM_FRAMES.length || foamDecoded[i]) return;
+    var img = foamImgs[i];
+    if (!img.src) img.src = foamSrc(FOAM_FRAMES[i]);
+    if (img.decode) {
+      img.decode().then(function () { foamDecoded[i] = true; },
+                        function () { foamDecoded[i] = true; });
+    } else foamDecoded[i] = true;
+  }
+  function showFoamFrame(idx) {
+    foamWantedIdx = idx;
+    if (idx === foamShownIdx) return;
+    var img = foamImgs[idx];
+    if (!img.src) img.src = foamSrc(FOAM_FRAMES[idx]);
+    function apply() {
+      if (foamWantedIdx !== idx) return;   /* ja pediram outro quadro */
+      foamImg.src = foamSrc(FOAM_FRAMES[idx]);
+      foamShownIdx = idx;
+      decodeFoam(idx - 1); decodeFoam(idx + 1);   /* vizinhos prontos */
+    }
+    if (foamDecoded[idx] || (img.complete && img.naturalWidth)) apply();
+    else if (img.decode) img.decode().then(function () {
+      foamDecoded[idx] = true; apply();
+    }, apply);
+    else apply();
+  }
+  function nearestFoamIdx(pos) {
+    var best = 0, bd = 1e9;
+    for (var i = 0; i < FOAM_FRAMES.length; i++) {
+      var d = Math.abs(FOAM_FRAMES[i] - pos);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  var preloadStarted = false;
+  function preloadFluid() {
+    if (preloadStarted) return;
+    preloadStarted = true;
+    DRINK_ORDER.forEach(function (id) {
+      [DRINKS[id].tex, DRINKS[id].blur].forEach(function (src) {
+        var im = loadImg(src);
+        if (im.decode) im.decode().catch(function () {});
+      });
+    });
+    var bt = loadImg("assets/bubbles_tile.webp");
+    if (bt.decode) bt.decode().catch(function () {});
+    loadImg("assets/panicscreen.webp"); loadImg("assets/panicdark.webp");
+    loadImg("assets/Halo.webp"); loadImg("assets/okActive.webp");
+    /* download dos quadros de espuma em segundo plano, sem decodificar
+       todos: decode so do quadro atual e dos vizinhos, sob demanda */
+    FOAM_FRAMES.forEach(function (n, i) {
+      if (!foamImgs[i].src) foamImgs[i].src = foamSrc(n);
+    });
+    decodeFoam(nearestFoamIdx(62));
+  }
+
+  /* ---------- audio: um dono so, elementos nativos, sem duplicar ---------- */
+  var SOUND_FILES = {
+    Data01: "assets/Data01.mp3", Menu: "assets/Menu.mp3", Servo: "assets/Servo.mp3",
+    burp: "assets/burp.mp3", ch_bubbles: "assets/ch_bubbles.mp3",
+    ch_fill: "assets/ch_fill.mp3", gargle: "assets/gargle.mp3",
+    shakeFizz: "assets/shakeFizz.mp3"
+  };
+  var sounds = {};
+  Object.keys(SOUND_FILES).forEach(function (name) {
+    var a = new Audio(SOUND_FILES[name]);
+    a.preload = "auto";
+    sounds[name] = a;
+  });
+  sounds.ch_bubbles.loop = true;
+  var audioUnlocked = false;
+  function play(name, vol) {
+    if (!settings.sound) return;
+    var a = sounds[name];
+    if (!a) return;
+    try {
+      a.volume = (vol == null ? 1 : vol);
+      if (name !== "ch_bubbles") a.currentTime = 0;
+      var p = a.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+  }
+  function stopSound(name) {
+    var a = sounds[name];
+    if (!a) return;
+    try { a.pause(); a.currentTime = 0; } catch (e) {}
+  }
+  function stopAllSounds() {
+    bubbleOn = false;
+    Object.keys(sounds).forEach(stopSound);
+  }
+  /* so age quando o estado muda: nada de play()/pause() todo quadro */
+  var bubbleOn = false;
+  function bubbleLoop(on) {
+    if (on === bubbleOn) return;
+    bubbleOn = on;
+    if (on) play("ch_bubbles", 0.5);
+    else stopSound("ch_bubbles");
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) stopAllSounds();
+  });
+
+  /* ---------- permissao de movimento: UMA vez, sincrona no toque do OK ---------- */
+  var motionAsked = false;
+  function askMotionOnce() {
+    if (motionAsked) return;
+    motionAsked = true;
+    try {
+      if (typeof DeviceOrientationEvent !== "undefined" &&
+          typeof DeviceOrientationEvent.requestPermission === "function") {
+        var p = DeviceOrientationEvent.requestPermission();
+        if (p && p.catch) p.catch(function () {});
+      } else if (typeof DeviceMotionEvent !== "undefined" &&
+                 typeof DeviceMotionEvent.requestPermission === "function") {
+        var q = DeviceMotionEvent.requestPermission();
+        if (q && q.catch) q.catch(function () {});
+      }
+    } catch (e) {}
+  }
+
+  /* ---------- navegacao ---------- */
+  var fillBg = document.getElementById("fillBg");
+  function show(next) {
+    view = next;
+    ["welcome", "vending", "fluid", "menu", "panic"].forEach(function (v) {
+      document.getElementById("view-" + v).classList.toggle("on", v === next);
+    });
+    if (next === "fluid") {
+      /* camadas do liquido cobrem a tela inteira */
+      fillBg.classList.add("hidden");
+      fillBg.classList.remove("blurred");
+    } else if (next === "panic") {
+      fillBg.classList.remove("hidden");
+      fillBg.classList.add("blurred");
+      fillBg.style.backgroundImage = "url(assets/panicscreen.webp)";
+    } else {
+      /* metal escovado real estendido ate o topo e ate embaixo */
+      fillBg.classList.remove("hidden");
+      fillBg.classList.remove("blurred");
+      fillBg.style.backgroundImage = "url(assets/metal.webp)";
+    }
+    if (next !== "fluid") bubbleLoop(false);
+  }
+
+  /* ---------- press visivel em todo botao, um toque so ---------- */
+  function wirePress(el, action) {
+    var downAt = 0;
+    el.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      downAt = performance.now();
+      el.classList.add("pressed");
+    });
+    el.addEventListener("pointerup", function (e) {
+      e.preventDefault();
+      var was = el.classList.contains("pressed");
+      el.classList.remove("pressed");
+      if (was && performance.now() - downAt < 900) action(e);
+    });
+    el.addEventListener("pointercancel", function () { el.classList.remove("pressed"); });
+    el.addEventListener("pointerleave", function () { el.classList.remove("pressed"); });
+    el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  }
+
+  /* ---------- welcome ---------- */
+  wirePress(document.getElementById("welcomeOk"), function () {
+    askMotionOnce();               /* sincrono dentro do toque */
+    audioUnlocked = true;
+    preloadFluid();
+    play("Menu", 0.9);
+    show("vending");
+  });
+  wirePress(document.getElementById("welcomeLock"), function () {
+    askMotionOnce();
+    audioUnlocked = true;
+    preloadFluid();
+    openMenu("welcome");
+  });
+
+  /* ---------- vending ---------- */
+  var halo = document.getElementById("halo");
+  function placeHalo(id) {
+    halo.style.left = "27.7%";
+    halo.style.top = HALO_Y[id] + "%";
+  }
+  placeHalo("cola");
+  Array.prototype.forEach.call(document.querySelectorAll(".drinkHit"), function (btn) {
+    wirePress(btn, function () { chooseDrink(btn.getAttribute("data-drink")); });
+  });
+  wirePress(document.getElementById("vendingLock"), function () { openMenu("vending"); });
+
+  function chooseDrink(id) {
+    drinkId = id;
+    setDrinkLayers();   /* textura+blur trocados durante o servo */
+    placeHalo(id);
+    halo.classList.add("on");
+    play("Servo", 1);
+    setTimeout(function () {
+      halo.classList.remove("on");
+      startFluid(true);
+    }, 620);
+  }
+
+  /* ---------- menu ---------- */
+  function openMenu(from) {
+    returnView = from;
+    bubbleLoop(false);
+    play("Servo", 0.8);
+    syncSwitches();
+    show("menu");
+  }
+  function syncSwitches() {
+    Array.prototype.forEach.call(document.querySelectorAll(".uiswitch"), function (sw) {
+      sw.classList.toggle("on", !!settings[sw.getAttribute("data-setting")]);
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".uiswitch"), function (sw) {
+    wirePress(sw, function () {
+      var key = sw.getAttribute("data-setting");
+      settings[key] = !settings[key];
+      sw.classList.toggle("on", settings[key]);
+      if (key === "sound" && !settings.sound) stopAllSounds();
+      play("Data01", 0.9);
+    });
+  });
+  wirePress(document.getElementById("menuMore"), function () { play("Servo", 0.9); });
+  wirePress(document.getElementById("menuTell"), function () { play("Servo", 0.9); });
+  var instructions = document.getElementById("instructions");
+  wirePress(document.getElementById("menuInstructions"), function () {
+    play("Data01", 0.9);
+    instructions.classList.add("on");
+  });
+  var instructionsOk = document.getElementById("instructionsOk");
+  instructionsOk.addEventListener("pointerdown", function (e) {
+    e.preventDefault(); instructionsOk.classList.add("pressed");
+  });
+  instructionsOk.addEventListener("pointerup", function (e) {
+    e.preventDefault(); instructionsOk.classList.remove("pressed");
+    instructions.classList.remove("on");
+    play("Data01", 0.9);
+  });
+  wirePress(document.getElementById("menuOk"), function () {
+    play("Servo", 0.9);
+    if (settings.payTrick) {
+      document.getElementById("panicArt").src = "assets/panicscreen.webp";
+      fillBg.style.backgroundImage = "url(assets/panicscreen.webp)";
+      show("panic");
+      return;
+    }
+    if (returnView === "fluid") {
+      if (level <= 0.02 && settings.refill) { startFluid(true); return; }
+      show("fluid");
+    } else if (returnView === "welcome") {
+      show("vending");
+    } else {
+      show(returnView);
+    }
+  });
+
+  /* ---------- panic (Pay-Trick) ---------- */
+  wirePress(document.getElementById("panicButton"), function () {
+    play("Data01", 1);
+    document.getElementById("panicArt").src = "assets/panicdark.webp";
+    fillBg.style.backgroundImage = "url(assets/panicdark.webp)";
+    setTimeout(function () {
+      if (returnView === "fluid" && level > 0.02) show("fluid");
+      else show("vending");
+    }, 650);
+  });
+
+  /* ---------- fluido: fisica pela gravidade ---------- */
+  var fluidView = document.getElementById("view-fluid");
+  var liquidClip = document.getElementById("liquidClip");
+  var liquidTex = document.getElementById("liquidTex");
+  var liquidBubbles = document.getElementById("liquidBubbles");
+  var liquidShade = document.getElementById("liquidShade");
+  var foamLayer = document.getElementById("foamLayer");
+  var foamImg = document.getElementById("foamImg");
+  var fluidBlur = document.getElementById("fluidBlur");
+  var W = 390, H = 844, DIAG = 930, fullY = 104, fullArea = 0.87;
+  var FOAM_W = 720, FOAM_H = 132, FOAM_ANCHOR = 110;  /* linha da superficie no quadro */
+  var BUBBLE_TILE = 400;
+  /* medicao honesta do trabalho por quadro (prova, sem UI) */
+  var perf = { frames: 0, transformWrites: 0, draws: 0, jsMsEma: 0, jsMsMax: 0 };
+  function layoutFluid() {
+    var r = app.getBoundingClientRect();
+    W = Math.max(1, r.width); H = Math.max(1, r.height);
+    DIAG = Math.ceil(Math.hypot(W, H)) + 2;
+    var clipH = Math.ceil(DIAG / 2 + H / 2) + 4;
+    /* nivel cheio desce: superficie abaixo da area das horas, com
+       respiro do blur da bebida acima da crista da espuma */
+    var sat = document.getElementById("satProbe").offsetHeight || 0;
+    fullY = Math.max(124, sat + 84);
+    fullArea = Math.max(0.5, (H - fullY) / H);
+    liquidClip.style.width = DIAG + "px";
+    liquidClip.style.height = clipH + "px";
+    liquidClip.style.left = ((W - DIAG) / 2) + "px";
+    liquidClip.style.top = (H / 2) + "px";
+    liquidTex.style.width = W + "px";
+    liquidTex.style.height = H + "px";
+    liquidTex.style.left = "50%";
+    liquidTex.style.marginLeft = (-W / 2) + "px";
+    liquidBubbles.style.width = DIAG + "px";
+    liquidBubbles.style.height = (clipH + BUBBLE_TILE) + "px";
+    liquidBubbles.style.top = "0px";
+    liquidShade.style.height = Math.round(H * 0.9) + "px";
+    foamLayer.style.width = DIAG + "px";
+    foamLayer.style.height = FOAM_H + "px";
+    foamLayer.style.left = ((W - DIAG) / 2) + "px";
+    foamLayer.style.top = (H / 2 - FOAM_ANCHOR) + "px";
+    foamImg.style.width = FOAM_W + "px";
+    foamImg.style.height = FOAM_H + "px";
+    foamImg.style.left = "50%";
+    foamImg.style.marginLeft = (-FOAM_W / 2) + "px";
+    lastWritten.key = "";   /* forca reescrever transforms no novo tamanho */
+  }
+  var drinkLayersId = "";
+  function setDrinkLayers() {
+    if (drinkLayersId === drinkId) return;
+    drinkLayersId = drinkId;
+    liquidTex.src = DRINKS[drinkId].tex;
+    fluidBlur.src = DRINKS[drinkId].blur;
+  }
+
+  var mode = "idle";            /* filling | drink | ending | empty */
+  var level = 0;                /* 0..1 volume */
+  var foamPos = 62;             /* posicao continua na sequencia real 1..90 */
+  var foamBoost = 0;
+  var surfAngle = 0;            /* angulo exibido, continuo */
+  var phiTarget = 0, pitchTarget = 0, pitchSmooth = 0;
+  var waveAmp = 0, wavePhase = 0;
+  var drainFlow = 0;
+  var bubbleClock = 0;
+  var upS = { x: 0, y: 1, z: 0 };
+  var gyroLive = false;
+  var lastShakeAt = -10000, shakeHits = [], prevAcc = null;
+  var dragSim = null;           /* arrastar no desktop simula inclinar (teste) */
+
+  /* --- gravidade: interpolacao LINEAR entre eventos do sensor ---
+     Guardamos as duas ultimas amostras com horario e exibimos o ponto
+     interpolado entre elas (atraso constante de 1 intervalo, ~16ms):
+     movimento limpo e linear, sem degrau, sem trepidacao e sem o
+     atraso elastico da mola que havia antes. */
+  var gravA = { t: 0, x: 0, y: 1, z: 0, phi: 0, pitch: 0 };
+  var gravB = { t: 0, x: 0, y: 1, z: 0, phi: 0, pitch: 0 };
+  var gravPrev = null, gravCur = null;
+  var lastPhi = 0, lastPitch = 0;
+  function wrapPi(a) {
+    while (a > Math.PI) a -= 2 * Math.PI;
+    while (a <= -Math.PI) a += 2 * Math.PI;
+    return a;
+  }
+  function setGravity(x, y, z) {
+    var m = Math.hypot(x, y, z) || 1;
+    x /= m; y /= m; z /= m;
+    var phi = lastPhi;
+    if (Math.hypot(x, y) > 0.18) {
+      phi = lastPhi + wrapPi(Math.atan2(x, y) - lastPhi);
+      lastPhi = phi;
+    }
+    var pitch = lastPitch + wrapPi(Math.atan2(z, y) - lastPitch * Math.PI / 180) * 180 / Math.PI;
+    lastPitch = pitch;
+    var next = gravCur === gravA ? gravB : gravA;
+    next.t = performance.now();
+    next.x = x; next.y = y; next.z = z; next.phi = phi; next.pitch = pitch;
+    gravPrev = gravCur;
+    gravCur = next;
+    gyroLive = true;
+  }
+  function sampleGravity(nowMs) {
+    if (!gravCur) return;
+    var a = 1;
+    if (gravPrev) {
+      var span = gravCur.t - gravPrev.t;
+      if (span >= 4 && span <= 250) {
+        a = (nowMs - span - gravPrev.t) / span;
+        a = a < 0 ? 0 : (a > 1 ? 1 : a);
+      }
+    }
+    var p = gravPrev && a < 1 ? gravPrev : gravCur;
+    var q = gravCur;
+    upS.x = p.x + (q.x - p.x) * a;
+    upS.y = p.y + (q.y - p.y) * a;
+    upS.z = p.z + (q.z - p.z) * a;
+    var m = Math.hypot(upS.x, upS.y, upS.z) || 1;
+    upS.x /= m; upS.y /= m; upS.z /= m;
+    phiTarget = p.phi + (q.phi - p.phi) * a;
+    pitchTarget = p.pitch + (q.pitch - p.pitch) * a;
+  }
+  setGravity(0, 1, 0);
+  gyroLive = false;
+
+  window.addEventListener("deviceorientation", function (e) {
+    if (e.beta === null || e.gamma === null) return;
+    if (e.beta === 0 && e.gamma === 0 && !e.alpha) return;
+    var b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180;
+    /* "pra cima do mundo" nas coordenadas do aparelho (y pra cima da tela).
+       Continuo em qualquer angulo, inclusive invertido. */
+    setGravity(-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g));
+  });
+  window.addEventListener("devicemotion", function (e) {
+    var a = e.accelerationIncludingGravity;
+    if (!a || a.x === null) return;
+    if (prevAcc) {
+      var dx = a.x - prevAcc.x, dy = a.y - prevAcc.y, dz = a.z - prevAcc.z;
+      var jerk = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      /* sacudir deliberado: varios picos altos separados, com cooldown.
+         Pegar/inclinar/beber nao dispara. */
+      if (jerk > 20) {
+        var now = performance.now();
+        if (!shakeHits.length || now - shakeHits[shakeHits.length - 1] > 140) {
+          shakeHits = shakeHits.filter(function (t) { return now - t < 900; });
+          shakeHits.push(now);
+          if (shakeHits.length >= 3) { shakeHits = []; triggerShake(); }
+        }
+      }
+    }
+    prevAcc = { x: a.x, y: a.y, z: a.z };
+  });
+  function triggerShake() {
+    var now = performance.now();
+    if (now - lastShakeAt < 1600) return;
+    if (view !== "fluid" || (mode !== "drink" && mode !== "filling") || level <= 0.03) return;
+    lastShakeAt = now;
+    foamBoost = Math.min(1.4, foamBoost + 1);
+    waveAmp = Math.min(1, waveAmp + 0.8);
+    play("shakeFizz", 1);
+  }
+
+  /* arrastar (mouse/desktop e teste): inclina o copo; pra cima = beber */
+  fluidView.addEventListener("pointerdown", function (e) {
+    if (e.pointerType !== "mouse") return;
+    dragSim = { x: e.clientX, y: e.clientY };
+  });
+  fluidView.addEventListener("pointermove", function (e) {
+    if (!dragSim) return;
+    var roll = Math.max(-1.2, Math.min(1.2, (e.clientX - dragSim.x) / 160));
+    var pitch = Math.max(-0.4, Math.min(2.6, (dragSim.y - e.clientY) / 130));
+    setGravity(-Math.sin(roll) * Math.cos(pitch),
+               Math.cos(roll) * Math.cos(pitch),
+               Math.sin(pitch));
+  });
+  function endDrag() {
+    if (!dragSim) return;
+    dragSim = null;
+    setGravity(0, 1, 0);
+  }
+  fluidView.addEventListener("pointerup", endDrag);
+  fluidView.addEventListener("pointercancel", endDrag);
+  wirePress(document.getElementById("cornerHit"), function () { openMenu("fluid"); });
+
+  function startFluid(withFillSound) {
+    mode = "filling";
+    level = 0.001;
+    foamPos = DRINKS[drinkId].foamSettled;
+    foamBoost = 0;
+    drainFlow = 0;
+    waveAmp = 0;
+    setDrinkLayers();
+    show("fluid");
+    if (withFillSound) play("ch_fill", 1);
+  }
+  function finishEmpty() {
+    level = 0;
+    bubbleLoop(false);
+    if (settings.refill) {
+      setTimeout(function () { if (view === "fluid") startFluid(true); }, 700);
+      mode = "empty";
+    } else {
+      mode = "empty";
+    }
+  }
+
+  /* Distancia d do centro da tela ao plano da superficie (ao longo de
+     "pra cima"), conservando o volume ao girar: busca binaria sobre a
+     area do poligono cortado. So aritmetica, sem alocacao, ~12 passos. */
+  var tmpX = new Float64Array(8), tmpY = new Float64Array(8);
+  function clipAreaFrac(d, nx, ny) {
+    var n = 0, hw = W / 2, hh = H / 2;
+    for (var i = 0; i < 4; i++) {
+      var px = (i === 1 || i === 2) ? W : 0;
+      var py = i >= 2 ? H : 0;
+      var j = (i + 1) % 4;
+      var qx = (j === 1 || j === 2) ? W : 0;
+      var qy = j >= 2 ? H : 0;
+      var dp = (px - hw) * nx + (py - hh) * ny - d;
+      var dq = (qx - hw) * nx + (qy - hh) * ny - d;
+      if (dp <= 0) { tmpX[n] = px; tmpY[n] = py; n++; }
+      if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) {
+        var t = dp / (dp - dq);
+        tmpX[n] = px + (qx - px) * t;
+        tmpY[n] = py + (qy - py) * t;
+        n++;
+      }
+    }
+    var area = 0;
+    for (var k = 0; k < n; k++) {
+      var k2 = (k + 1) % n;
+      area += tmpX[k] * tmpY[k2] - tmpX[k2] * tmpY[k];
+    }
+    return Math.abs(area) / 2 / (W * H);
+  }
+  var surfD = -9999;
+  function surfaceDistance(lvl) {
+    if (lvl <= 0.003) return -DIAG / 2 - 80;   /* vazio: fora da tela, so o blur */
+    var nx = Math.sin(surfAngle), ny = -Math.cos(surfAngle);
+    var target = lvl * fullArea;
+    var lo = -DIAG / 2, hi = DIAG / 2;
+    for (var i = 0; i < 12; i++) {
+      var mid = (lo + hi) / 2;
+      if (clipAreaFrac(mid, nx, ny) < target) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+
+  /* O quadro inteiro: 4 escritas de transform e nada mais. Sem canvas,
+     sem drawImage, sem repaint -- o compositor GPU move as camadas. */
+  var lastWritten = { key: "", angle: 0, d: 0, rise: -1, foamSx: 0, wave: 0 };
+  var bubblesShown = null;
+  function updateFluidTransforms() {
+    surfD = surfaceDistance(level);
+    var wave = Math.sin(wavePhase) * waveAmp * 2.5;
+    var cosA = Math.abs(Math.cos(surfAngle)), sinA = Math.abs(Math.sin(surfAngle));
+    var extX = W * cosA + H * sinA;
+    var foamSx = Math.min(1.3, Math.max(1, extX / FOAM_W));
+    var fizzyOn = settings.fizzy && level > 0.003;
+    if (fizzyOn !== bubblesShown) {
+      bubblesShown = fizzyOn;
+      liquidBubbles.style.display = fizzyOn ? "block" : "none";
+    }
+    var rise = fizzyOn ? (bubbleClock * 52) % BUBBLE_TILE : 0;
+    /* parado de verdade: nem escreve transform */
+    if (lastWritten.key === "ok" &&
+        Math.abs(surfAngle - lastWritten.angle) < 0.0004 &&
+        Math.abs(surfD - lastWritten.d) < 0.05 &&
+        Math.abs(wave - lastWritten.wave) < 0.05 &&
+        Math.abs(foamSx - lastWritten.foamSx) < 0.001 &&
+        (!fizzyOn || Math.abs(rise - lastWritten.rise) < 0.05)) return;
+    var a = surfAngle.toFixed(5);
+    liquidClip.style.transform =
+      "rotate(" + a + "rad) translate3d(0," + (-surfD).toFixed(2) + "px,0)";
+    liquidTex.style.transform =
+      "translate3d(0," + (surfD - H / 2).toFixed(2) + "px,0) rotate(" + (-surfAngle).toFixed(5) + "rad)";
+    foamLayer.style.transform =
+      "rotate(" + a + "rad) translate3d(0," + (-surfD - wave).toFixed(2) +
+      "px,0) scaleX(" + foamSx.toFixed(4) + ")";
+    if (fizzyOn) {
+      liquidBubbles.style.transform =
+        "translate3d(0," + (-rise).toFixed(2) + "px,0)";
+      perf.transformWrites += 4;
+    } else perf.transformWrites += 3;
+    lastWritten.key = "ok";
+    lastWritten.angle = surfAngle; lastWritten.d = surfD;
+    lastWritten.rise = rise; lastWritten.foamSx = foamSx;
+    lastWritten.wave = wave;
+    /* quadro de espuma: troca de src so quando o indice muda */
+    showFoamFrame(nearestFoamIdx(foamPos < 1 ? 1 : (foamPos > 90 ? 90 : foamPos)));
+  }
+
+  var lastT = performance.now();
+  function frame(nowMs) {
+    requestAnimationFrame(frame);
+    var frameStart = performance.now();
+    var rawDtMs = nowMs - lastT;
+    var dt = Math.min(0.1, rawDtMs / 1000);
+    lastT = nowMs;
+    if (view !== "fluid") return;
+    if (dt <= 0) dt = 1 / 240;
+
+    /* angulo direto do sensor interpolado linearmente entre eventos;
+       so um filtro curtissimo anti-jitter, sem mola/elastico */
+    sampleGravity(nowMs);
+    var prevSurf = surfAngle;
+    var k = 1 - Math.exp(-dt / 0.018);
+    surfAngle += (phiTarget - surfAngle) * k;
+    pitchSmooth += (pitchTarget - pitchSmooth) * k;
+    var angVel = (surfAngle - prevSurf) / dt;
+    var waveTarget = Math.max(-0.7, Math.min(0.7, angVel * 0.12));
+    waveAmp += (waveTarget - waveAmp) * (1 - Math.exp(-dt / 0.14));
+    wavePhase += dt * 6;
+
+    /* beber: topo pra boca. pitch 0 em pe, +90 tela pra cima (boca),
+       +180 invertido. So drena nesse sentido, fluxo cresce com o angulo
+       e o nivel desce linear enquanto o angulo fica parado. */
+    var excess = pitchSmooth - 16;
+    var flowTarget = 0;
+    if (excess > 0 && level > 0 && (mode === "drink" || mode === "filling")) {
+      flowTarget = Math.min(0.42, 0.03 + (excess / 60) * 0.36);
+      if (level < 0.12) flowTarget *= 0.55 + level * 3.5;
+    }
+    drainFlow += (flowTarget - drainFlow) * (1 - Math.exp(-dt / 0.055));
+    if (drainFlow < 0.0004 && flowTarget === 0) drainFlow = 0;
+    var draining = drainFlow > 0.001 && level > 0 &&
+      (mode === "drink" || (mode === "filling" && level > 0.3));
+
+    /* espuma anda em velocidade linear constante ate o alvo (quadros
+       baixos = cabeca grossa, altos = fina), sem degrau nem assintota */
+    foamBoost = Math.max(0, foamBoost - dt * 0.07);
+    var drink = DRINKS[drinkId];
+    var foamTarget = drink.foamSettled, foamRate = 2.2;
+    if (!settings.fizzy) { foamTarget = 88; foamRate = 26; }
+    else if (mode === "filling") { foamTarget = drink.foamFresh; foamRate = 20; }
+    else if (foamBoost > 0.1) { foamTarget = Math.max(1, drink.foamFresh - 6); foamRate = 26; }
+    else if (draining) { foamTarget = Math.min(84, drink.foamSettled + 8); foamRate = 7; }
+    var foamStep = foamRate * dt;
+    if (foamPos < foamTarget) foamPos = Math.min(foamTarget, foamPos + foamStep);
+    else if (foamPos > foamTarget) foamPos = Math.max(foamTarget, foamPos - foamStep);
+
+    bubbleClock += dt * drink.fizz * (mode === "filling" ? 1.6 : 1);
+
+    if (mode === "filling") {
+      level += dt * 0.32;          /* enche linear, sem desacelerar */
+      if (draining) level -= drainFlow * dt;
+      if (level >= 1) { level = 1; mode = "drink"; }
+    } else if (mode === "drink") {
+      if (draining) level -= drainFlow * dt;
+    }
+
+    if (draining && level <= 0.004 && (mode === "drink" || mode === "filling")) {
+      level = 0;
+      drainFlow = 0;
+      bubbleLoop(false);
+      mode = "ending";
+      var wait = 500;
+      if (settings.endNoise && settings.sound) {
+        play(drink.end, 1);
+        wait = drink.end === "gargle" ? 2500 : 1350;
+      }
+      setTimeout(finishEmpty, wait);
+    } else {
+      bubbleLoop(settings.sound && settings.fizzy && level > 0.02 &&
+                 (mode === "drink" || mode === "filling"));
+    }
+
+    updateFluidTransforms();
+    perf.frames++;
+    var jsMs = performance.now() - frameStart;
+    perf.jsMsEma += (jsMs - perf.jsMsEma) * 0.05;
+    if (jsMs > perf.jsMsMax) perf.jsMsMax = jsMs;
+  }
+
+  window.addEventListener("resize", fitHeight);
+  window.addEventListener("orientationchange", function () {
+    setTimeout(fitHeight, 60); setTimeout(fitHeight, 350);
+  });
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", fitHeight);
+
+  /* prova automatizada do fluxo (sem UI) */
+  window.__isodaState = function () {
+    return {
+      view: view, mode: mode, level: level, drink: drinkId,
+      foamPos: foamPos, foamShownIdx: foamShownIdx,
+      surfDeg: surfAngle * 180 / Math.PI, surfD: surfD,
+      surfaceY: H / 2 - surfD, fullY: fullY,
+      pitch: pitchSmooth, drainFlow: drainFlow,
+      perf: perf, settings: settings, gyroLive: gyroLive, W: W, H: H
+    };
+  };
+  window.__isodaSim = function (rollDeg, pitchDeg) {
+    var roll = rollDeg * Math.PI / 180, pitch = pitchDeg * Math.PI / 180;
+    setGravity(-Math.sin(roll) * Math.cos(pitch),
+               Math.cos(roll) * Math.cos(pitch),
+               Math.sin(pitch));
+  };
+  window.__isodaShake = triggerShake;
+
+  fitHeight();
+  syncSwitches();
+  show("welcome");
+  requestAnimationFrame(frame);
+})();
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  });
+}
+</script>
+</body>
+</html>
