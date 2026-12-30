@@ -1,7 +1,7 @@
 /* iSoda - service worker do GitHub Pages.
    Cache novo a cada versao; .mp3 NUNCA passa pelo SW (bypass total,
    inclusive range requests do audio nativo do iPhone). */
-var CACHE = "isoda-v1-20261230";
+var CACHE = "isoda-v2-20261230";
 var PRECACHE = [
   "./",
   "index.html",

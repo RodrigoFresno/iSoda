@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<!-- status bar TRANSLUCIDA: a arte passa atras do relogio, nunca barra
+     preta solida em cima (sem theme-color preto pra nao tingir o topo) -->
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-title" content="iSoda">
 <link rel="apple-touch-icon" sizes="180x180" href="icon180-v1.png">
 <link rel="apple-touch-icon" sizes="167x167" href="icon167-v1.png">
@@ -25,10 +26,20 @@
     touch-action: none;
     font-family: Helvetica, Arial, sans-serif;
   }
-  /* Altura exata da tela fisica inteira (standalone 390x844 no 16e):
-     JS fixa --appH com visualViewport + safe-area; 100dvh e so o nascimento. */
+  /* Full-glass (tecnica provada no iBeer/iMilk): com a status bar
+     translucida, o iPhone standalone entrega a pagina mais curta que a
+     tela fisica (innerHeight/visualViewport curtos na altura da status
+     bar) e o pedaco que falta vira FAIXA PRETA EMBAIXO. Em standalone
+     portrait o JS dimensiona pela altura FISICA do aparelho
+     (window.screen, via --appW/--appH): a arte/liquido/blur descem ate
+     o fundo de verdade, sem faixa embaixo, e o topo continua atras do
+     relogio, sem barra em cima. 100dvh e so o nascimento/preview. */
+  html.full-glass, html.full-glass body {
+    height: var(--appH, 100dvh); min-height: var(--appH, 100dvh);
+  }
   #app {
-    position: fixed; left: 0; top: 0; width: 100%;
+    position: fixed; left: 0; top: 0;
+    width: var(--appW, 100%);
     height: var(--appH, 100dvh);
     overflow: hidden; background: #000;
   }
@@ -157,15 +168,18 @@
     background: linear-gradient(to bottom,
       rgba(255,255,255,.10), rgba(0,0,0,0) 35%, rgba(0,0,0,.34));
   }
+  /* bolhas: tile no tamanho proporcional ao original (200 em 320 de
+     largura -> 240 em 390), nao esticado a 400px borrando por cima da
+     textura da bebida; opacidade baixa pra cola ler nitida embaixo */
   #liquidBubbles {
-    position: absolute; left: 0; pointer-events: none; opacity: .38;
+    position: absolute; left: 0; pointer-events: none; opacity: .24;
     background-image: url(assets/bubbles_tile.webp);
-    background-repeat: repeat; background-size: 400px 400px;
+    background-repeat: repeat; background-size: 240px 240px;
     will-change: transform;
   }
   #foamLayer {
     position: absolute; pointer-events: none;
-    transform-origin: 50% 110px; will-change: transform;
+    transform-origin: 50% 132px; will-change: transform;
   }
   #foamImg { position: absolute; top: 0; display: block; }
   #satProbe {
@@ -280,18 +294,44 @@
 (function () {
   "use strict";
 
-  /* ---------- altura exata da tela fisica (sem faixa preta) ---------- */
+  /* ---------- altura FISICA em standalone (sem faixa preta) ----------
+     Correcao do veredito no 16e: innerHeight/visualViewport vinham
+     curtos e sobrava faixa preta embaixo. Igual iBeer/iMilk: em
+     standalone portrait (tela inicial, nao iframe de preview) manda
+     window.screen -- a altura fisica em CSS px (390x844 no 16e) --
+     ancorando o app no topo translucido e descendo ate o fundo real.
+     Fora do standalone (preview/Safari/desktop) vale o viewport. */
   var app = document.getElementById("app");
-  var lastAppH = 0;
+  var lastAppKey = "";
+  var fullGlass = false;
   function fitHeight() {
-    var h = window.innerHeight;
-    if (window.visualViewport && window.visualViewport.height) {
-      h = Math.max(h, window.visualViewport.height);
+    var standalone = navigator.standalone === true ||
+      (window.matchMedia &&
+       window.matchMedia("(display-mode: standalone)").matches);
+    var embedded = false;
+    try { embedded = window.self !== window.top; } catch (e) { embedded = true; }
+    var sw = Math.min(window.screen.width || 0, window.screen.height || 0);
+    var sh = Math.max(window.screen.width || 0, window.screen.height || 0);
+    var portrait = window.innerHeight >= window.innerWidth;
+    var w, h;
+    fullGlass = !!(standalone && !embedded && portrait &&
+                   sw > 0 && sw <= 520 && sh > sw);
+    if (fullGlass) {
+      w = sw; h = sh;              /* tela fisica inteira */
+    } else {
+      w = window.innerWidth;
+      h = window.innerHeight;
+      if (window.visualViewport && window.visualViewport.height) {
+        h = Math.max(h, window.visualViewport.height);
+      }
     }
-    if (h === lastAppH) return;   /* sem relayout a toa */
-    lastAppH = h;
-    /* standalone: innerHeight ja e a tela inteira com black-translucent;
-       se vier curto (100vh nasce curto), o maior valor manda. */
+    var key = w + "x" + h + (fullGlass ? "F" : "");
+    if (key === lastAppKey) return;   /* sem relayout a toa */
+    lastAppKey = key;
+    document.documentElement.classList.toggle("full-glass", fullGlass);
+    document.documentElement.style.setProperty("--appW", w + "px");
+    document.documentElement.style.setProperty("--appH", h + "px");
+    app.style.setProperty("--appW", w + "px");
     app.style.setProperty("--appH", h + "px");
     layoutFluid();
   }
@@ -607,9 +647,13 @@
   var foamLayer = document.getElementById("foamLayer");
   var foamImg = document.getElementById("foamImg");
   var fluidBlur = document.getElementById("fluidBlur");
-  var W = 390, H = 844, DIAG = 930, fullY = 104, fullArea = 0.87;
-  var FOAM_W = 720, FOAM_H = 132, FOAM_ANCHOR = 110;  /* linha da superficie no quadro */
-  var BUBBLE_TILE = 400;
+  var W = 390, H = 844, DIAG = 930, fullY = 146, fullArea = 0.83;
+  /* espuma na proporcao REAL do quadro original 480x120 (antes 720x132
+     esticava a espuma 36% na horizontal e borrava: resolucao estranha).
+     576x144 = escala uniforme 1.2, bolhas redondas; ancora = linha da
+     superficie no quadro (110 original x 1.2). */
+  var FOAM_W = 576, FOAM_H = 144, FOAM_ANCHOR = 132;
+  var BUBBLE_TILE = 240;
   /* medicao honesta do trabalho por quadro (prova, sem UI) */
   var perf = { frames: 0, transformWrites: 0, draws: 0, jsMsEma: 0, jsMsMax: 0 };
   function layoutFluid() {
@@ -617,10 +661,11 @@
     W = Math.max(1, r.width); H = Math.max(1, r.height);
     DIAG = Math.ceil(Math.hypot(W, H)) + 2;
     var clipH = Math.ceil(DIAG / 2 + H / 2) + 4;
-    /* nivel cheio desce: superficie abaixo da area das horas, com
-       respiro do blur da bebida acima da crista da espuma */
+    /* nivel cheio: superficie abaixo da area das horas, com respiro do
+       blur HD da bebida acima da crista da espuma (crista ~130px acima
+       da superficie no quadro sem deformacao) */
     var sat = document.getElementById("satProbe").offsetHeight || 0;
-    fullY = Math.max(124, sat + 84);
+    fullY = Math.max(146, sat + 99);
     fullArea = Math.max(0.5, (H - fullY) / H);
     liquidClip.style.width = DIAG + "px";
     liquidClip.style.height = clipH + "px";
@@ -659,7 +704,7 @@
   var surfAngle = 0;            /* angulo exibido, continuo */
   var phiTarget = 0, pitchTarget = 0, pitchSmooth = 0;
   var waveAmp = 0, wavePhase = 0;
-  var drainFlow = 0;
+  var drainFlow = 0, drainGate = 0;   /* tempo sustentado acima do limiar */
   var bubbleClock = 0;
   var upS = { x: 0, y: 1, z: 0 };
   var gyroLive = false;
@@ -784,7 +829,7 @@
     level = 0.001;
     foamPos = DRINKS[drinkId].foamSettled;
     foamBoost = 0;
-    drainFlow = 0;
+    drainFlow = 0; drainGate = 0;
     waveAmp = 0;
     setDrinkLayers();
     show("fluid");
@@ -852,7 +897,9 @@
     var wave = Math.sin(wavePhase) * waveAmp * 2.5;
     var cosA = Math.abs(Math.cos(surfAngle)), sinA = Math.abs(Math.sin(surfAngle));
     var extX = W * cosA + H * sinA;
-    var foamSx = Math.min(1.3, Math.max(1, extX / FOAM_W));
+    /* scaleX so pra cobrir a corda da superficie em roll extremo;
+       em pe/bebendo (roll ~0) fica 1: espuma sem deformacao */
+    var foamSx = Math.min(1.75, Math.max(1, extX / FOAM_W));
     var fizzyOn = settings.fizzy && level > 0.003;
     if (fizzyOn !== bubblesShown) {
       bubblesShown = fizzyOn;
@@ -909,16 +956,27 @@
     waveAmp += (waveTarget - waveAmp) * (1 - Math.exp(-dt / 0.14));
     wavePhase += dt * 6;
 
-    /* beber: topo pra boca. pitch 0 em pe, +90 tela pra cima (boca),
-       +180 invertido. So drena nesse sentido, fluxo cresce com o angulo
-       e o nivel desce linear enquanto o angulo fica parado. */
-    var excess = pitchSmooth - 16;
+    /* beber: so virando DE VERDADE. pitch 0 em pe, +90 tela pra cima
+       (boca), +180 invertido. Correcao do veredito: o limiar antigo de
+       16 graus drenava segurando normal / com toque + balancadinha.
+       Agora nada drena abaixo de 60 graus do vertical (segurar, tocar
+       e balancar nao diminuem; shake e so espuma); acima disso o fluxo
+       cresce proporcional, sem salto inicial, ate o maximo ~115 graus,
+       e o nivel desce linear enquanto o angulo fica parado. So conta
+       virada SUSTENTADA: precisa ficar acima do limiar por 0.25s
+       seguidos (tranco/balanco que cruza e volta nao tira nivel, e o
+       shake continua sendo so espuma); a subida do fluxo e amortecida
+       (~0.22s) a partir dai. */
+    var excess = pitchSmooth - 60;
+    if (excess > 0) drainGate += dt; else drainGate = 0;
     var flowTarget = 0;
-    if (excess > 0 && level > 0 && (mode === "drink" || mode === "filling")) {
-      flowTarget = Math.min(0.42, 0.03 + (excess / 60) * 0.36);
+    if (excess > 0 && drainGate > 0.25 && level > 0 &&
+        (mode === "drink" || mode === "filling")) {
+      flowTarget = Math.min(0.38, (excess / 55) * 0.38);
       if (level < 0.12) flowTarget *= 0.55 + level * 3.5;
     }
-    drainFlow += (flowTarget - drainFlow) * (1 - Math.exp(-dt / 0.055));
+    var drainTau = flowTarget > drainFlow ? 0.22 : 0.07;
+    drainFlow += (flowTarget - drainFlow) * (1 - Math.exp(-dt / drainTau));
     if (drainFlow < 0.0004 && flowTarget === 0) drainFlow = 0;
     var draining = drainFlow > 0.001 && level > 0 &&
       (mode === "drink" || (mode === "filling" && level > 0.3));
@@ -983,7 +1041,10 @@
       surfDeg: surfAngle * 180 / Math.PI, surfD: surfD,
       surfaceY: H / 2 - surfD, fullY: fullY,
       pitch: pitchSmooth, drainFlow: drainFlow,
-      perf: perf, settings: settings, gyroLive: gyroLive, W: W, H: H
+      perf: perf, settings: settings, gyroLive: gyroLive, W: W, H: H,
+      fullGlass: fullGlass, appKey: lastAppKey,
+      screenW: window.screen.width, screenH: window.screen.height,
+      innerH: window.innerHeight
     };
   };
   window.__isodaSim = function (rollDeg, pitchDeg) {
